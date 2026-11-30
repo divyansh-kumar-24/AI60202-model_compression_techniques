@@ -1,0 +1,5 @@
+model,acc %,d-acc,gpu_b1_ms,gpu_b256_ms
+resnet34_baseline,94.62,0.0,4.69,136.05
+lowrank_spatial_rank25pct,94.66,0.04,6.31,61.71
+lowrank_svd_rank25pct,94.56,-0.06,5.52,76.31
+lowrank_tucker_rank25pct,94.23,-0.39,6.29,55.13
