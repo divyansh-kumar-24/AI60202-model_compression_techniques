@@ -19,6 +19,8 @@ Each technique is compared with the uncompressed baseline on **accuracy, model s
 
 ```
 .
+├── Knowledge Distillation/
+│   └── Copy_of_KD_final.ipynb             # ResNet-34 teacher → ResNet-18 student, KD vs normal training
 ├── pruning/
 │   └── pruning.ipynb                      # global magnitude pruning at 50 / 80 / 95 % sparsity
 ├── quantization/
@@ -33,8 +35,6 @@ Each technique is compared with the uncompressed baseline on **accuracy, model s
 └── README.md
 ```
 
-> The knowledge-distillation code is not in the repository yet. Its results below come from the project presentation.
-
 ## Common setup
 
 - **Dataset:** CIFAR-10, with 50,000 training and 10,000 test images (32×32 RGB, 10 classes). It is downloaded automatically with `torchvision`.
@@ -45,22 +45,30 @@ Each technique is compared with the uncompressed baseline on **accuracy, model s
 
 Each technique was compared against its own ResNet-34 baseline, measured under the same conditions. Latencies are therefore comparable *within* a technique but not across techniques.
 
-### 1. Knowledge distillation (ResNet-34 → ResNet-18)
+### 1. Knowledge distillation (`Knowledge Distillation/Copy_of_KD_final.ipynb`)
 
 **Method:**
-- A ResNet-18 student is trained to match the softened output distribution of the trained ResNet-34 teacher, as well as the true labels.
-- Loss: `α·T²·KL(softmax(z_t/T) ‖ softmax(z_s/T)) + (1−α)·CE(z_s, y)`
-- A ResNet-18 trained the conventional way gives the reference for what distillation adds.
+- The trained ResNet-34 (`resnet34_cifar10_teacher.pth`) is frozen and used as the teacher.
+- A CIFAR-adapted **ResNet-18 student** (11.17 M parameters, 47.5 % fewer than the teacher) is trained from scratch to match the teacher's softened outputs as well as the true labels:
+  `L = α·T²·KL(softmax(z_t/T) ‖ softmax(z_s/T)) + (1−α)·CE(z_s, y)`, with **T = 4** and **α = 0.7**.
+- For comparison, an identical ResNet-18 is trained **without** distillation, using cross-entropy only.
+- Both students use the same settings: 30 epochs, SGD (lr 0.1, momentum 0.9, weight decay 5e-4), cosine annealing and batch size 128. The data split is a stratified 45,000 / 5,000 train / validation split (seed 42). The best epoch is chosen by validation accuracy.
 
-**Evaluation:** test accuracy, parameter count and latency per image.
+**Evaluation:**
+- test accuracy and test loss on the 10,000-image test set;
+- parameter count and checkpoint size;
+- average training time per epoch;
+- inference latency per image, on a Tesla T4 GPU, averaged over the test set at batch 128 with CUDA synchronization.
 
 | Model | Test acc. (%) | Latency (ms/image) | Params (M) |
 |---|---|---|---|
-| ResNet-34 teacher | 95.61 | 0.554 | 21.28 |
-| ResNet-18, conventional training | 92.18 | 0.286 | 11.17 |
+| ResNet-34 teacher | 94.61 | 0.554 | 21.28 |
+| ResNet-18, normal training | 92.57 | 0.286 | 11.17 |
 | ResNet-18, knowledge distillation | **93.19** | 0.275 | 11.17 |
 
-Distillation adds **+1.01 pp** over conventional training. The student has about half the parameters and half the latency of the teacher.
+- **Accuracy:** distillation improves the ResNet-18 by **+0.62 pp** over normal training. The student is 1.42 pp below the teacher, with about half the parameters and half the latency.
+- **Size:** both student checkpoints are 42.7 MB.
+- **Cost:** a distillation epoch takes about 71 s against 46 s for normal training, because each batch also passes through the teacher.
 
 ### 2. Pruning (`pruning/pruning.ipynb`)
 
@@ -141,7 +149,7 @@ The notebook builds five representative models with one shared split, training p
 | Model | Description |
 |---|---|
 | M1 | Baseline ResNet-34 |
-| M2 | Distilled ResNet-18 (T = 4, α = 0.9) |
+| M2 | Distilled ResNet-18 (T = 4, α = 0.9 in this notebook) |
 | M3 | 80 % pruned |
 | M4 | INT4 (weight-only, per-channel) |
 | M5 | Tucker-2 with 50 % fewer parameters |
@@ -177,12 +185,13 @@ pip install torch torchvision numpy pandas matplotlib scikit-learn jupyter
 
 | Component | How to run |
 |---|---|
+| Knowledge distillation | Upload `Knowledge Distillation/Copy_of_KD_final.ipynb` and the teacher checkpoint `resnet34_cifar10_teacher.pth` to Colab (the notebook loads it from `/content/`) → GPU runtime → **Run all**. It writes student checkpoints, training histories and `final_comparison_results.csv` to `/content/cifar10_kd_results/`. |
 | Pruning | Open `pruning/pruning.ipynb` in Colab → **Runtime → Change runtime type → GPU** → **Run all**. It trains its own baseline and writes results to `/content/pruning_experiment/`. |
 | Quantization | `python quantization/quantize_resnet34_3levels.py --checkpoint <trained_resnet34>.pth`. Results go to `./precision_results/`. |
 | Low-rank | `python low_rank_approx/lowrank_approx.py --baseline-ckpt <trained_resnet34>.pth`. Add `--train-baseline` to train a baseline instead, or `--self-test` for correctness checks only. Results go to `./runs/lowrank/`. |
 | Experiments 1 & 2 | Open `Experiments/Experiments.ipynb` in Colab with a GPU → **Run all**. It trains and builds all five models and writes CSV tables and figures to `results/`. |
 
-The quantization and low-rank scripts need a trained ResNet-34 checkpoint, which is not included in the repository.
+The knowledge-distillation notebook, the quantization script and the low-rank script all need a trained ResNet-34 checkpoint, which is not included in the repository.
 
 ## Authors and contributions
 
